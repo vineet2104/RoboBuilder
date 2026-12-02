@@ -15,6 +15,24 @@
   const loop=document.getElementById('loop-toggle'), status=document.getElementById('warmup');
   const players=new Map(); let selected=0, generation=0;
   const constrained=!!navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType || '');
+  const overview=document.getElementById('comparison-video');
+  // Prioritize the overview over speculative downloads of the ~60 MB gallery.
+  // The stable media URL reuses the browser's HTTP/range cache on repeat visits.
+  let overviewReady=!overview || constrained;
+  if(overview){
+    overview.preload=constrained?'metadata':'auto';
+    if(!constrained){
+      const release=()=>{overviewReady=true;overview.removeEventListener('progress',check);warmGallery();};
+      const check=()=>{
+        if(Number.isFinite(overview.duration) && overview.buffered.length &&
+           overview.buffered.end(overview.buffered.length-1)>=overview.duration-.25) release();
+      };
+      overview.addEventListener('progress',check);
+      overview.addEventListener('error',release,{once:true});
+      // Browsers may limit preload; never block gallery warmup indefinitely.
+      setTimeout(release,45000);
+    }
+  }
   function getPlayer(index) {
     if (players.has(index)) return players.get(index);
     const demo=demos[index];
@@ -46,7 +64,7 @@
     document.getElementById('download-demo').href=demo.video;
     tryPlay(video,generation);
     // Prioritize probable next selections rather than contending with initial playback.
-    if(!constrained) setTimeout(()=>getPlayer((index+1)%demos.length),400);
+    if(!constrained && overviewReady) setTimeout(()=>getPlayer((index+1)%demos.length),400);
   }
   buttons.forEach((button,index)=>{
     button.addEventListener('click',()=>choose(index));
@@ -67,7 +85,7 @@
   // elements reuse the browser's range cache and decoded first frames.
   let warmed=false;
   function warmGallery() {
-    if(warmed||constrained)return;warmed=true;
+    if(warmed||constrained||!overviewReady)return;warmed=true;
     status.textContent='Preparing the other demos for quick switching…';
     let cursor=0;
     function next(){
